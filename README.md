@@ -1,25 +1,25 @@
-﻿# Sanctifier ðŸ›¡ï¸
+# Sanctifier 🛡️
 
 <p align="center">
   <img src="branding/logo.png" width="300" alt="Sanctifier Logo">
 </p>
 
-**Sanctifier** is a comprehensive security and formal verification suite built specifically for [Stellar Soroban](https://soroban.stellar.org/) smart contracts. In the high-stakes environment of DeFi and decentralized applications, "code is law" only holds true if the code is secure. Sanctifier ensures your contracts are not just compiled, but *sanctified*â€”rigorously tested, formally verified, and runtime-guarded against vulnerabilities.
+**Sanctifier** is a comprehensive security and formal verification suite built specifically for [Stellar Soroban](https://soroban.stellar.org/) smart contracts. In the high-stakes environment of DeFi and decentralized applications, "code is law" only holds true if the code is secure. Sanctifier ensures your contracts are not just compiled, but *sanctified*—rigorously tested, formally verified, and runtime-guarded against vulnerabilities.
 
-## ðŸ“‚ Project Structure
+## 📂 Project Structure
 
 ```text
 Sanctifier/
-â”œâ”€â”€ contracts/          # Soroban smart contracts (examples & templates)
-â”œâ”€â”€ frontend/           # Next.js Web Interface for the suite
-â”œâ”€â”€ tooling/            # The core Rust analysis tools
-â”‚   â”œâ”€â”€ sanctifier-cli  # CLI tool for developers
-â”‚   â””â”€â”€ sanctifier-core # Static analysis logic
-â”œâ”€â”€ scripts/            # Deployment and CI scripts
-â””â”€â”€ docs/               # Documentation
+├── contracts/          # Soroban smart contracts (examples & templates)
+├── frontend/           # Next.js Web Interface for the suite
+├── tooling/            # The core Rust analysis tools
+│   ├── sanctifier-cli  # CLI tool for developers
+│   └── sanctifier-core # Static analysis logic
+├── scripts/            # Deployment and CI scripts
+└── docs/               # Documentation
 ```
 
-## ðŸš€ Key Features
+## 🚀 Key Features
 
 ### 1. Static Sanctification (Static Analysis)
 Sanctifier scans your Rust/Soroban code before deployment to detect:
@@ -39,13 +39,30 @@ Deploy runtime guard wrapper contracts to Soroban testnet with continuous valida
 *   **CI/CD Integration**: GitHub Actions workflow for automated deployment and monitoring
 *   **Continuous Validation**: Periodic health checks and execution metrics collection
 
-## ðŸ“¦ Installation (CLI)
+## 📦 Installation (CLI)
+
+**Homebrew** (macOS & Linux) — recommended:
 
 ```bash
-cargo install --path tooling/sanctifier-cli
+brew tap Centurylong/sanctifier
+brew install sanctifier
 ```
 
-## ðŸ›  Usage
+**cargo-binstall** — downloads a pre-built binary, no compilation needed:
+
+```bash
+cargo binstall sanctifier-cli
+```
+
+**cargo install** — compiles from source:
+
+```bash
+cargo install --git https://github.com/Centurylong/sanctifier sanctifier-cli
+```
+
+For full installation details (apt, manual download, verification) see [docs/installation.md](docs/installation.md).
+
+## 🛠 Usage
 
 ### Analyze a Project
 Run the analysis suite on your Soroban project:
@@ -59,28 +76,28 @@ sanctifier analyze ./contracts/my-token
 When you run an analysis, Sanctifier displays security findings and recommendations:
 
 ```
-âœ¨ Sanctifier: Valid Soroban project found at "./contracts/my-token"
-ðŸ” Analyzing contract at "./contracts/my-token"...
-âœ… Static analysis complete.
+✨ Sanctifier: Valid Soroban project found at "./contracts/my-token"
+🔍 Analyzing contract at "./contracts/my-token"...
+✅ Static analysis complete.
 
-ðŸ›‘ Found potential Authentication Gaps!
+🛑 Found potential Authentication Gaps!
    -> Function `transfer` is modifying state without require_auth()
 
-ðŸ›‘ Found explicit Panics/Unwraps!
+🛑 Found explicit Panics/Unwraps!
    -> Function `mint`: Using `unwrap` (Location: src/lib.rs:transfer)
-   ðŸ’¡ Tip: Prefer returning Result or Error types for better contract safety.
+   💡 Tip: Prefer returning Result or Error types for better contract safety.
 
-ðŸ”¢ Found unchecked Arithmetic Operations!
+🔢 Found unchecked Arithmetic Operations!
    -> Function `compound_interest`: Unchecked `+` (src/lib.rs:compound_interest)
-      ðŸ’¡ Use checked_add() or saturating_add() to prevent overflow.
+      💡 Use checked_add() or saturating_add() to prevent overflow.
 
-âš ï¸  Found Ledger Size Warnings!
+⚠️  Found Ledger Size Warnings!
    LargeState approaches the ledger entry size limit!
       Estimated size: 68200 bytes (Limit: 64000 bytes)
 
-ðŸ”„ Upgrade Pattern Analysis
+🔄 Upgrade Pattern Analysis
    -> [missing_init] Contract has upgrade mechanism but no init function (src/lib.rs:42)
-      ðŸ’¡ Add an init() function to set post-upgrade state safely.
+      💡 Add an init() function to set post-upgrade state safely.
 ```
 
 For detailed explanations of each finding type and how to fix them, see [docs/getting-started.md](docs/getting-started.md#5-example-output--what-developers-see).
@@ -107,20 +124,19 @@ sanctifier analyze . --format json > sanctifier-report.json
 sanctifier badge --report sanctifier-report.json --svg-output badges/sanctifier-security.svg --markdown-output badges/sanctifier-security.md
 ```
 
-
-## Security Resources
-
-Looking for Soroban security tools, audit reports, incident post-mortems, and learning materials? Check out our curated list:
-
-**[Awesome Soroban Security](docs/awesome-soroban-security.md)** — a categorized collection of tools, audits, incidents, standards, and learning resources for building secure Soroban contracts.
-
-## ðŸ¤ Contributing
+## 🤝 Contributing
 We welcome contributions from the Stellar community! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
 
-Every detector is covered by a golden `insta` snapshot so its findings can't regress unnoticed. If you add or change a detector, regenerate and review the snapshots — see [tooling/sanctifier-core/tests/README.md](tooling/sanctifier-core/tests/README.md).
-
-## ðŸ”Ž Finding Codes
+## 🔎 Finding Codes
 Unified finding codes (`S001`...`S007`) are documented in [docs/error-codes.md](docs/error-codes.md).
 
-## ðŸ“„ License
+## 🛡️ Secure-Coding Handbook
+A curated handbook of Soroban secure-coding best practices — 20 entries each with a vulnerable snippet, a fixed snippet, and the Sanctifier finding code that catches it: [docs/soroban-best-practices.md](docs/soroban-best-practices.md).
+
+## 📚 Case Studies
+Worked examples that reproduce a real Soroban bug class, catch it with Sanctifier, apply the fix, and rescan clean:
+
+* [Admin Takeover via Missing `require_auth`](docs/case-studies/admin-takeover.md) — broken access control (`S001`)
+
+## 📄 License
 MIT

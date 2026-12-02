@@ -1,14 +1,27 @@
 use serde::{Deserialize, Serialize};
 use std::panic::catch_unwind;
+pub mod baseline;
+pub mod counterexample_render;
 pub mod finding_codes;
 pub mod gas_estimator;
 pub mod gas_report;
+pub mod invariant;
+pub mod invariant_library;
+pub mod macro_expand;
+pub mod memory;
+pub mod parse_cache;
 pub mod patcher;
+pub mod priority;
+pub mod public_input_consistency;
+pub mod rule_scaffold;
 pub mod rules;
 #[cfg(feature = "smt")]
 pub mod smt;
 mod storage_collision;
-use std::collections::HashSet;
+pub mod symbolic;
+pub mod triage;
+pub mod wasm;
+use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{parse_str, Fields, File, Item, Meta, Type};
@@ -372,6 +385,10 @@ impl Analyzer {
         self.rule_registry.available_rules()
     }
 
+    pub fn analyze_symbolic_paths(&self, source: &str) -> Vec<symbolic::SymbolicIssue> {
+        with_panic_guard(|| symbolic::analyze_symbolic_paths_impl(source))
+    }
+
     pub fn analyze_upgrade_patterns(&self, source: &str) -> UpgradeReport {
         with_panic_guard(|| self.analyze_upgrade_patterns_impl(source))
     }
@@ -432,6 +449,37 @@ impl Analyzer {
         with_panic_guard(|| self.scan_auth_gaps_impl(source))
     }
 
+    /// Scan `source` for `#[sanctify::invariant(...)]` attributes and return
+    /// one `InvariantDecl` per invariant found.
+    ///
+    /// `file_label` is embedded in each declaration's `location` field and
+    /// should be the file path (or any stable identifier) for error messages.
+    ///
+    /// Returns an empty `Vec` when `source` fails to parse as valid Rust.
+    /// Panics inside the visitor are caught and turned into an empty result.
+    pub fn scan_invariant_attrs(
+        &self,
+        source: &str,
+        file_label: &str,
+    ) -> Vec<invariant::InvariantDecl> {
+        with_panic_guard(|| invariant::scan_invariant_attrs(source, file_label))
+    }
+
+    /// Scan `source` for `#[sanctify::assume(...)]` attributes and return one
+    /// `InvariantDecl` per assumption found. An assumption bounds the state a
+    /// paired `#[sanctify::invariant(...)]` on the same `impl` is checked
+    /// against, rather than being something to prove itself.
+    ///
+    /// Returns an empty `Vec` when `source` fails to parse as valid Rust.
+    /// Panics inside the visitor are caught and turned into an empty result.
+    pub fn scan_assume_attrs(
+        &self,
+        source: &str,
+        file_label: &str,
+    ) -> Vec<invariant::InvariantDecl> {
+        with_panic_guard(|| invariant::scan_assume_attrs(source, file_label))
+    }
+
     #[cfg(feature = "smt")]
     pub fn verify_smt_invariants(&self, _source: &str) -> Vec<smt::SmtInvariantIssue> {
         with_panic_guard(|| self.verify_smt_invariants_impl())
@@ -439,8 +487,11 @@ impl Analyzer {
 
     #[cfg(feature = "smt")]
     fn verify_smt_invariants_impl(&self) -> Vec<smt::SmtInvariantIssue> {
-        // In a full implementation, this would dynamically parse the AST to extract invariants.
-        // For now, we return an empty vector to avoid false positives in general analysis.
+        // The abstract Z3 model checks hardcoded token invariants, not the source
+        // under analysis. Running it here produces false positives on every contract
+        // (BalanceNonNegative and NoUnauthorizedMint are VIOLATED by design in the
+        // abstract model). Invariant proving belongs exclusively to `sanctifier prove`,
+        // which invokes SmtProver directly. Return empty to keep `analyze` clean.
         Vec::new()
     }
 
@@ -911,6 +962,7 @@ impl Analyzer {
             issues: Vec::new(),
             current_fn: None,
             seen: HashSet::new(),
+            var_types: HashMap::new(),
         };
         visitor.visit_file(&file);
         visitor.issues
@@ -1052,6 +1104,9 @@ impl Analyzer {
         total
     }
 
+    // `&self` is not read here, only threaded through the recursive calls; kept
+    // as a method for call-site symmetry with the rest of the visitor.
+    #[allow(clippy::only_used_in_recursion)]
     fn estimate_type_size(&self, ty: &Type) -> usize {
         match ty {
             Type::Path(tp) => {
@@ -2430,6 +2485,41 @@ mod tests {
         "#;
         let violations = registry.run_all(source);
         assert!(!violations.is_empty());
+    }
+
+    #[test]
+    fn test_run_all_sees_through_local_macros() {
+        // A `panic!` hidden behind a simple local macro is invisible to
+        // AST-level detectors without expansion. With the macro-expansion pass
+        // wired into `run_all`, it should now be reported.
+        let registry = RuleRegistry::default();
+        let macro_hidden = r#"
+            macro_rules! boom { ($msg:expr) => { panic!($msg); }; }
+            #[contractimpl]
+            impl MyContract {
+                pub fn danger(env: Env) {
+                    boom!("kaboom");
+                }
+            }
+        "#;
+        let violations = registry.run_all(macro_hidden);
+        assert!(
+            violations.iter().any(|v| v.rule_name == "panic_detection"),
+            "macro-hidden panic! should be detected via expansion, got: {:?}",
+            violations.iter().map(|v| &v.rule_name).collect::<Vec<_>>()
+        );
+
+        // Control: with no macros, behaviour is unchanged (no spurious findings
+        // and the expansion pass is a no-op).
+        let clean = r#"
+            #[contractimpl]
+            impl MyContract {
+                pub fn ok(env: Env, a: u64) -> u64 {
+                    a
+                }
+            }
+        "#;
+        assert!(registry.run_all(clean).is_empty());
     }
 
     #[test]

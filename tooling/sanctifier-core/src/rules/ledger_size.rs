@@ -1,5 +1,5 @@
 use crate::rules::{Rule, RuleViolation, Severity};
-use syn::{parse_str, Fields, File, Item, Meta, Type};
+use syn::{Fields, Item, Meta, Type};
 
 pub struct LedgerSizeRule {
     ledger_limit: usize,
@@ -56,9 +56,9 @@ impl Rule for LedgerSizeRule {
     }
 
     fn check(&self, source: &str) -> Vec<RuleViolation> {
-        let file = match parse_str::<File>(source) {
-            Ok(f) => f,
-            Err(_) => return vec![],
+        let file = match crate::parse_cache::parse_cached(source) {
+            Some(f) => (*f).clone(),
+            None => return vec![],
         };
 
         let mut violations = Vec::new();
@@ -172,6 +172,9 @@ impl LedgerSizeRule {
         DISCRIMINANT_SIZE + max_variant
     }
 
+    // `&self` is not read here, only threaded through the recursive calls; kept
+    // as a method for call-site symmetry with the rest of the visitor.
+    #[allow(clippy::only_used_in_recursion)]
     fn estimate_type_size(&self, ty: &Type) -> usize {
         match ty {
             Type::Path(tp) => {

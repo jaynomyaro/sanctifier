@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 mod branding;
 mod commands;
+mod score;
 pub mod vulndb;
+pub mod zk;
 
 #[derive(Parser)]
 #[command(name = "sanctifier")]
@@ -20,8 +22,23 @@ struct Cli {
 pub enum Commands {
     /// Analyze a Soroban contract for vulnerabilities
     Analyze(commands::analyze::AnalyzeArgs),
+    /// Snapshot current findings into .sanctify-baseline.json (use --update to refresh)
+    Baseline(commands::baseline::BaselineArgs),
+    /// Generate (or verify) a zero-knowledge attestation that a scan passed a score threshold
+    Attest(commands::attest::AttestArgs),
+    /// Run `cargo audit` against the RUSTSEC advisory database for known-vulnerable dependencies
+    Audit(commands::audit::AuditArgs),
     /// Generate a dynamic Sanctifier status badge
     Badge(commands::badge::BadgeArgs),
+    /// Compare findings between working tree and a git reference
+    Diff(commands::diff::DiffArgs),
+    /// Run CI gating and compliance checks
+    Ci(commands::ci::CiArgs),
+    /// Generate suggested fix diffs for findings and apply them only after
+    /// explicit confirmation (offline; deterministic local suggestions)
+    Fix(commands::fix::FixArgs),
+    /// Scrub Stellar keys/addresses and home-directory paths from a saved report before sharing it
+    Redact(commands::redact::RedactArgs),
     /// Generate a security report
     Report {
         /// Output file path
@@ -30,6 +47,8 @@ pub enum Commands {
     },
     /// Initialize Sanctifier in a new project
     Init(commands::init::InitArgs),
+    /// Check dependency licenses (from `cargo metadata`) against an allow/deny list
+    License(commands::license::LicenseArgs),
     /// Generate a Graphviz DOT call graph of cross-contract calls (env.invoke_contract)
     Callgraph {
         /// Path to a contract directory, workspace directory, or a single .rs file
@@ -40,8 +59,44 @@ pub enum Commands {
         #[arg(short, long, default_value = "callgraph.dot")]
         output: PathBuf,
     },
+    /// Run the Language Server Protocol server for real-time editor diagnostics
+    Lsp {
+        /// Communicate over stdin/stdout. Required, and currently the only
+        /// transport — editors always pass it, and without it a bare
+        /// invocation would sit silently waiting on stdin.
+        #[arg(long)]
+        stdio: bool,
+    },
     /// Check for and download the latest Sanctifier binary
     Update,
+    /// Watch source files and re-run analysis automatically on change (debounced)
+    Watch(commands::watch::WatchArgs),
+    /// Verify #[sanctify::invariant] declarations across a contract or workspace
+    Verify(commands::verify::VerifyArgs),
+    /// Cross-check a ZK circuit's declared public inputs against a verifier contract's assumed encoding
+    CheckPublicInputs(commands::check_public_inputs::CheckPublicInputsArgs),
+    /// Run SMT-based formal verification on Soroban token contract invariants
+    Prove(commands::prove::ProveArgs),
+    /// Check the resolved soroban-sdk version(s) in Cargo.lock against known-vulnerable version ranges
+    SdkCheck(commands::sdk_check::SdkCheckArgs),
+    /// Search, list, show, and export the public Soroban/Stellar CVE database
+    Cve(commands::cve::CveArgs),
+    /// Generate a CycloneDX-format Software Bill of Materials (SBOM) from Cargo.lock
+    Sbom(commands::sbom::SbomArgs),
+    /// Analyze a compiled .wasm module directly when source is unavailable (source-optional mode)
+    Wasm(commands::wasm::WasmArgs),
+    /// Audit toolchain and soroban-sdk version pinning for reproducible builds
+    Toolchain(commands::toolchain::ToolchainArgs),
+    /// Generate a rule-module scaffold from a short spec (offline, no LLM)
+    ScaffoldRule(commands::scaffold::ScaffoldRuleArgs),
+    /// (internal) Regenerate the Markdown CLI reference from the clap definitions.
+    ///
+    /// Prints the reference to stdout. Hidden from `--help`; used by the docs
+    /// staleness check in CI to guarantee `docs/cli.md` never drifts from the
+    /// parser. Regenerate locally with:
+    ///   `cargo run -q -p sanctifier-cli -- generate-docs > docs/cli.md`
+    #[command(hide = true)]
+    GenerateDocs,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -54,8 +109,32 @@ fn main() -> anyhow::Result<()> {
             }
             commands::analyze::exec(args)?;
         }
+        Commands::Baseline(args) => {
+            commands::baseline::exec(args)?;
+        }
+        Commands::Attest(args) => {
+            commands::attest::exec(args)?;
+        }
+        Commands::Audit(args) => {
+            commands::audit::exec(args)?;
+        }
         Commands::Badge(args) => {
             commands::badge::exec(args)?;
+        }
+        Commands::Diff(args) => {
+            if args.format != "json" {
+                branding::print_logo();
+            }
+            commands::diff::exec(args)?;
+        }
+        Commands::Ci(args) => {
+            commands::ci::exec(args)?;
+        }
+        Commands::Fix(args) => {
+            commands::fix::exec(args)?;
+        }
+        Commands::Redact(args) => {
+            commands::redact::exec(args)?;
         }
         Commands::Report { output } => {
             if let Some(p) = output {
@@ -66,6 +145,9 @@ fn main() -> anyhow::Result<()> {
         }
         Commands::Init(args) => {
             commands::init::exec(args, None)?;
+        }
+        Commands::License(args) => {
+            commands::license::exec(args)?;
         }
         Commands::Callgraph { path, output } => {
             let config = load_config(&path);
@@ -112,8 +194,62 @@ fn main() -> anyhow::Result<()> {
                 edges.len()
             );
         }
+        Commands::Lsp { stdio } => {
+            if !stdio {
+                anyhow::bail!("sanctifier lsp requires --stdio (the only supported transport)");
+            }
+            sanctifier_lsp::run_stdio()?;
+        }
         Commands::Update => {
             commands::update::exec()?;
+        }
+        Commands::Watch(args) => {
+            commands::watch::exec(args)?;
+        }
+        Commands::Verify(args) => {
+            commands::verify::exec(args)?;
+        }
+        Commands::CheckPublicInputs(args) => {
+            commands::check_public_inputs::exec(args)?;
+        }
+        Commands::Prove(args) => {
+            commands::prove::exec(args)?;
+        }
+        Commands::SdkCheck(args) => {
+            commands::sdk_check::exec(args)?;
+        }
+        Commands::Cve(args) => {
+            commands::cve::exec(args)?;
+        }
+        Commands::Sbom(args) => {
+            commands::sbom::exec(args)?;
+        }
+        Commands::Wasm(args) => {
+            if args.format != "json" {
+                branding::print_logo();
+            }
+            commands::wasm::exec(args)?;
+        }
+        Commands::Toolchain(args) => {
+            commands::toolchain::exec(args)?;
+        }
+        Commands::ScaffoldRule(args) => {
+            commands::scaffold::exec(args)?;
+        }
+        Commands::GenerateDocs => {
+            // Render the full command tree to Markdown straight from the clap
+            // definitions so the committed `docs/cli.md` can never describe a
+            // flag the parser doesn't have. The CI staleness check regenerates
+            // this and fails on any diff.
+            print!(
+                "<!-- \
+                 DO NOT EDIT THIS FILE BY HAND. It is generated from the clap \
+                 command definitions in tooling/sanctifier-cli/src by \
+                 `cargo run -p sanctifier-cli -- generate-docs > docs/cli.md` and \
+                 verified in CI. Edit the `#[command]`/`#[arg]` doc comments instead. \
+                 -->\n\n"
+            );
+            print!("{}", clap_markdown::help_markdown::<Cli>());
         }
     }
 
